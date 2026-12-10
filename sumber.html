@@ -1,0 +1,1455 @@
+<!doctype html>
+<html lang="ms">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sistem USM</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><style>g{stroke:%2316181c}@media(prefers-color-scheme:dark){g{stroke:%23eceef1}}</style><g fill='none' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='9' cy='8' r='3.5'/><path d='M2.5 20.5v-1a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v1'/><path d='M15.5 4.6a3.5 3.5 0 0 1 0 6.8'/><path d='M18.5 14.6a5 5 0 0 1 3 4.4v1.5'/></g></svg>"
+    />
+    <meta
+      name="claude:search"
+      content="Unit Sumber, a tabbed HR toolkit web page in Malay for the Malaysian public service. Its first module calculates pro-rated annual leave (cuti rehat) from appointment date, reporting date, leave year and grade, using the SR.5.1.1 rate table, and shows the day count, a year bar, step-by-step working and the rate table. Clean office style in stone, black and brick red, built so more modules can be added as tabs."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* VOICE: calm, exact public-service HR tool — the circular's numbers, nothing ornamental.
+         IDEA: a leave-record card from a planning office: ruled form left, stamped result right, the circular's table below.
+         PICTURE: the live result — a large day count over a 1 Jan–31 Dis bar marking the qualifying period.
+         COLOUR and TYPE: slate-tinted ground, white panels, near-black ink, brick accent with peach pastels; matching dark mode; Space Grotesk throughout.
+         LAYOUT: tab bar band on top; each module is a section; form + result in two columns, stacked under 860px.
+         PERFORMANCE: animations move only opacity / transform (GPU-composited); colour changes are short transitions
+         on single elements. Theme switch: one snapshot cross-fade via View Transitions. */
+
+      /* ================= 1. Tokens ================= */
+      :root {
+        color-scheme: light dark;
+
+        /* Colour — light: cool slate-tinted ground, white cards, brick accent with soft peach pastels.
+           Dark values are unchanged. Text contrast in light mode: ink ≈ 16:1, mute ≈ 6.5:1, brick ≈ 5:1. */
+        --bg: light-dark(#eef1f6, #0f1012); /* page ground, slightly tinted */
+        --ink: light-dark(#141821, #eceef1);
+        --mute: light-dark(#4f5867, #9aa1ab);
+        --panel: light-dark(#ffffff, #17191c); /* cards, header */
+        --line: light-dark(#dce1ea, #2a2d32); /* dividers */
+        --edge: light-dark(#8e97a6, #3a3e45); /* control borders, ≥3:1 on white */
+        --brick: light-dark(#c2351c, #ef5d42);
+        --field: light-dark(#f4f6fa, #121316); /* inputs, tracks, hover rows */
+        --shade: light-dark(0 2px 8px -2px rgba(20, 30, 50, 0.12), none);
+
+        /* Accent system (light mode). Three roles, each with ink / background / line:
+             brick = primary   — actions, the answer, the matching rate, step badges
+             teal  = supporting — leave period (year bar), stat values, utility icons
+             amber = notice    — warnings, fields adjusted automatically
+           All ink colours meet ≥4.5:1 on white and on their own background.
+           Every token's dark value keeps the existing dark-mode look. */
+        --accent-bg: light-dark(#fdece6, #121316);
+        --accent-ink: light-dark(#a92d17, #eceef1);
+        --accent-line: light-dark(#f4cdbf, #2a2d32);
+        --btn-line: light-dark(#e6b3a2, #3a3e45); /* secondary button border */
+        --btn-hover-line: light-dark(#c2351c, #9aa1ab);
+        --res-bg: light-dark(#fff8f5, #17191c); /* result card tint */
+        --res-line: light-dark(#f1d9cf, #2a2d32);
+        --row-hit: light-dark(#fff1ec, transparent); /* matching row in rate table */
+
+        --teal: light-dark(#0e7a6d, #eceef1);
+        --teal-bg: light-dark(#e2f3f0, #121316);
+        --teal-bg-hover: light-dark(#cdeae4, #2a2d32);
+        --teal-line: light-dark(#a9dcd2, #3a3e45);
+        --teal-line-hover: light-dark(#0e7a6d, #9aa1ab);
+        --bar: light-dark(#0f8a7b, #ef5d42); /* year bar fill */
+
+        --amber-ink: light-dark(#7a4600, #eceef1);
+        --amber-bg: light-dark(#fdf1db, #3a201b);
+        --amber-line: light-dark(#e3a33b, transparent);
+        --adj: light-dark(#9a5a00, #ef5d42); /* "adjusted" hint text */
+
+        /* Type scale — compact but readable; ~1.07–1.125 step between levels */
+        --fs-cap: 13px;
+        --fs-lbl: 14px;
+        --fs-body: 15px;
+        --fs-val: 16px;
+        --fs-h2: 17px;
+        --fs-brand: 18px;
+        --fs-h1: clamp(24px, 2.6vw, 30px);
+        --fs-hero: clamp(48px, 5.5vw, 64px);
+
+        /* Motion — short, ease-out; nothing loops, nothing waits.
+           --count and --ease are also read by the script (single source of truth). */
+        --count: 900ms;
+        --ease-count: cubic-bezier(0.33, 1, 0.68, 1);
+        --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+        --ease-io: cubic-bezier(0.65, 0, 0.35, 1);
+        --t1: 120ms;
+        --t2: 200ms;
+        --t3: 320ms;
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+      }
+
+      /* ================= 2. Base ================= */
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          var(--fs-body)/1.5 "Space Grotesk",
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+        overflow-x: clip;
+      }
+      h1,
+      h2,
+      h3 {
+        margin: 0;
+        line-height: 1.2;
+        text-wrap: balance;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      :focus-visible {
+        outline: 2px solid var(--brick);
+        outline-offset: 2px;
+      }
+      .wrap {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding-inline: max(3vw, 14px);
+      }
+
+      /* ================= 3. Motion ================= */
+      ::view-transition-old(root),
+      ::view-transition-new(root) {
+        animation-duration: var(--t3);
+        animation-timing-function: var(--ease-io);
+      }
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(6px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      @keyframes fade {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+      @keyframes spin-in {
+        from {
+          opacity: 0;
+          transform: rotate(-60deg) scale(0.7);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      /* Brief highlight when a field is filled in for the user */
+      @keyframes synced {
+        0% {
+          box-shadow: 0 0 0 0 color-mix(in srgb, var(--brick) 40%, transparent);
+        }
+        100% {
+          box-shadow: 0 0 0 7px transparent;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+
+      /* ================= 4. Header: brand, theme toggle, module picker ================= */
+      .top {
+        background: var(--panel);
+        border-bottom: 1px solid var(--line);
+      }
+      .top .wrap {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 22px;
+        padding-block: 10px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .brand .tt {
+        display: grid;
+        line-height: 1.2;
+      }
+      .brand b {
+        font-weight: 700;
+        font-size: var(--fs-brand);
+      }
+      .brand small {
+        font-size: var(--fs-cap);
+        color: var(--mute);
+      }
+      .brand .ic {
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        border: 1px solid var(--accent-line);
+        background: var(--accent-bg);
+        color: var(--accent-ink);
+        display: grid;
+        place-items: center;
+        flex: none;
+      }
+      .brand .ic svg {
+        width: 18px;
+        height: 18px;
+      }
+
+      /* Module picker: a full-width dropdown on its own row below the header (uses the form .fld / select styles) */
+      .modbar {
+        padding-top: clamp(14px, 2vw, 20px);
+      }
+      #modSel {
+        width: 36%;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      @media (max-width: 600px) {
+        #modSel {
+          width: 100%;
+        }
+      }
+
+      .mode {
+        width: 38px;
+        height: 38px;
+        margin-left: auto;
+        border: 1px solid var(--teal-line);
+        border-radius: 10px;
+        background: var(--teal-bg);
+        color: var(--teal);
+        cursor: pointer;
+        display: grid;
+        place-items: center;
+        flex: none;
+        transition:
+          background-color var(--t2) var(--ease),
+          border-color var(--t2) var(--ease),
+          transform var(--t1) var(--ease);
+      }
+      .mode:hover {
+        background: var(--teal-bg-hover);
+        border-color: var(--teal-line-hover);
+      }
+      .mode:active {
+        transform: scale(0.94);
+      }
+      .mode svg {
+        width: 18px;
+        height: 18px;
+        animation: spin-in var(--t3) var(--ease);
+      }
+      .mode .sun,
+      :root[data-theme="dark"] .mode .moon {
+        display: none;
+      }
+      :root[data-theme="dark"] .mode .sun {
+        display: block;
+      }
+
+      @media (max-width: 600px) {
+        .top .wrap {
+          gap: 8px 12px;
+        }
+      }
+
+      /* ================= 5. Module layout ================= */
+      .mod {
+        padding-block: clamp(18px, 2.6vw, 30px) 40px;
+      }
+      .mod[hidden] {
+        display: none;
+      }
+      .mod:not([hidden]) :is(.mhead, .card) {
+        animation: rise var(--t3) var(--ease) both;
+      }
+      .mod:not([hidden]) .col:nth-child(1) .card:nth-child(1) {
+        animation-delay: 40ms;
+      }
+      .mod:not([hidden]) .col:nth-child(2) .card:nth-child(1) {
+        animation-delay: 80ms;
+      }
+      .mod:not([hidden]) .col:nth-child(1) .card:nth-child(2) {
+        animation-delay: 120ms;
+      }
+      .mod:not([hidden]) .col:nth-child(2) .card:nth-child(2) {
+        animation-delay: 160ms;
+      }
+      .mhead {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: end;
+        gap: 10px 20px;
+        margin-bottom: 18px;
+      }
+      .mhead h1 {
+        font-size: var(--fs-h1);
+        line-height: 1.15;
+      }
+      .mhead p {
+        margin: 4px 0 0;
+        color: var(--mute);
+        font-size: var(--fs-body);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+        gap: 16px;
+        align-items: start;
+      }
+      .col {
+        display: grid;
+        gap: 16px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        box-shadow: var(--shade);
+        border-radius: 12px;
+        padding: clamp(14px, 1.8vw, 20px);
+      }
+      .card h2 {
+        font-size: var(--fs-h2);
+        margin-bottom: 12px;
+      }
+      /* Light mode only: a short brick marker before each card heading */
+      :root[data-theme="light"] .card h2 {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      :root[data-theme="light"] .card h2::before {
+        content: "";
+        width: 4px;
+        height: 1em;
+        border-radius: 2px;
+        background: var(--brick);
+        flex: none;
+      }
+      .res {
+        position: sticky;
+        top: 12px;
+      }
+      /* Result card gets a faint warm tint so the answer stands apart from the form */
+      .res aside.card {
+        background: var(--res-bg);
+        border-color: var(--res-line);
+      }
+
+      /* ================= 6. Form controls ================= */
+      .form {
+        display: grid;
+        gap: 12px;
+      }
+      .row2 {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 12px;
+      }
+      .fld label {
+        display: block;
+        font-weight: 600;
+        font-size: var(--fs-lbl);
+        margin-bottom: 4px;
+      }
+      .fld small {
+        display: block;
+        color: var(--mute);
+        font-size: var(--fs-cap);
+        line-height: 1.4;
+        margin-top: 4px;
+        transition: color var(--t2) var(--ease);
+      }
+      .fld small.adj {
+        color: var(--adj);
+        font-weight: 500;
+        animation: fade var(--t2) var(--ease);
+      }
+      :is(input[type="date"], input[type="number"], select) {
+        width: 100%;
+        min-height: 40px;
+        padding: 7px 10px;
+        font-size: var(--fs-body);
+        border: 1px solid var(--edge);
+        border-radius: 8px;
+        background-color: var(--field);
+        transition:
+          border-color var(--t2) var(--ease),
+          box-shadow var(--t2) var(--ease),
+          background-color var(--t2) var(--ease);
+      }
+      /* Custom chevron so every dropdown has the same, even right-hand spacing in all browsers.
+         Drawn with two gradients so it follows the theme colour (light / dark). */
+      select:not([multiple]) {
+        appearance: none;
+        padding-right: 40px;
+        background-image:
+          linear-gradient(45deg, transparent 50%, var(--mute) 50%),
+          linear-gradient(135deg, var(--mute) 50%, transparent 50%);
+        background-position:
+          calc(100% - 21px) 50%,
+          calc(100% - 16px) 50%;
+        background-size: 5px 5px;
+        background-repeat: no-repeat;
+      }
+      input:hover,
+      select:hover {
+        border-color: var(--mute);
+      }
+      /* Focus ring is drawn by border + shadow, so the global outline is suppressed */
+      :is(input[type="date"], input[type="number"], select):focus {
+        outline: 0;
+        border-color: var(--brick);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--brick) 16%, transparent);
+        background-color: var(--panel);
+      }
+      input:user-invalid {
+        border-color: var(--brick);
+      }
+      input.synced:not(:focus) {
+        animation: synced 650ms var(--ease);
+      }
+
+      .acts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .btn {
+        min-height: 40px;
+        padding: 7px 16px;
+        border-radius: 8px;
+        border: 1px solid var(--edge);
+        background: transparent;
+        cursor: pointer;
+        font-weight: 600;
+        font-size: var(--fs-body);
+        transition:
+          background-color var(--t2) var(--ease),
+          border-color var(--t2) var(--ease),
+          box-shadow var(--t2) var(--ease),
+          transform var(--t1) var(--ease);
+      }
+      /* Secondary button: brick outline style, fills with the pastel on hover */
+      .btn:not(.pri) {
+        color: var(--accent-ink);
+        border-color: var(--btn-line);
+      }
+      .btn:not(.pri):hover {
+        border-color: var(--btn-hover-line);
+        background: var(--accent-bg);
+      }
+      .btn.pri {
+        position: relative;
+        isolation: isolate;
+        background: var(--brick);
+        border-color: var(--brick);
+        color: #fff;
+      }
+      /* Hover glow on a pseudo-element so only its opacity animates */
+      .btn.pri::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        border-radius: inherit;
+        box-shadow: 0 4px 12px color-mix(in srgb, var(--brick) 32%, transparent);
+        opacity: 0;
+        transition: opacity var(--t2) var(--ease);
+      }
+      .btn.pri:hover {
+        background: color-mix(in srgb, var(--brick) 88%, #000);
+        transform: translateY(-1px);
+      }
+      .btn.pri:hover::after {
+        opacity: 1;
+      }
+      /* .btn.pri:active must out-rank .btn.pri:hover, hence both selectors */
+      .btn:active,
+      .btn.pri:active {
+        transform: scale(0.97);
+      }
+
+      .warn {
+        display: none;
+        background: var(--amber-bg);
+        color: var(--amber-ink);
+        box-shadow: inset 3px 0 0 var(--amber-line); /* side stripe without shifting layout */
+        border-radius: 8px;
+        padding: 8px 12px;
+        font-size: var(--fs-lbl);
+        font-weight: 500;
+      }
+      .warn.on {
+        display: block;
+        animation: rise var(--t2) var(--ease);
+      }
+      .toast {
+        font-size: var(--fs-cap);
+        color: var(--mute);
+        align-self: center;
+        transition: opacity var(--t3) var(--ease);
+      }
+      .toast.show {
+        animation: rise var(--t2) var(--ease);
+      }
+      .toast.out {
+        opacity: 0;
+      }
+
+      /* ================= 7. Result card ================= */
+      .cap {
+        color: var(--mute);
+        font-size: var(--fs-lbl);
+        font-weight: 500;
+      }
+      .big {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin: 4px 0 0;
+      }
+      .big b {
+        font-size: var(--fs-hero);
+        line-height: 1;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        color: var(--brick);
+        font-variant-numeric: tabular-nums;
+      }
+      .big span {
+        font-size: var(--fs-h2);
+        font-weight: 600;
+      }
+      .yb {
+        position: relative;
+        height: 12px;
+        border-radius: 999px;
+        background: var(--field);
+        border: 1px solid var(--edge);
+        margin: 14px 0 4px;
+        overflow: hidden;
+      }
+      .yb i {
+        position: absolute;
+        inset: 0;
+        background: var(--bar);
+        clip-path: inset(0 100% 0 0 round 999px);
+        transition: clip-path var(--count) var(--ease-count);
+      }
+      .ybl {
+        display: flex;
+        justify-content: space-between;
+        font-size: var(--fs-cap);
+        color: var(--mute);
+      }
+      .formula {
+        margin: 12px 0;
+        padding: 9px 12px;
+        border-left: 3px solid var(--brick);
+        background: var(--accent-bg);
+        border-radius: 0 8px 8px 0;
+        font-size: var(--fs-body);
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .stats {
+        display: grid;
+        grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        border-top: 1px solid var(--line);
+        padding-top: 10px;
+      }
+      .stats dt {
+        font-size: var(--fs-cap);
+        color: var(--mute);
+      }
+      .stats dd {
+        margin: 2px 0 0;
+        font-size: var(--fs-val);
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        color: var(--teal);
+      }
+
+      /* ================= 8. Working steps ================= */
+      ol.steps {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        counter-reset: s;
+      }
+      ol.steps li {
+        counter-increment: s;
+        display: grid;
+        grid-template-columns: 24px minmax(0, 1fr);
+        gap: 10px;
+        padding: 8px 0;
+        border-top: 1px solid var(--line);
+        font-size: var(--fs-body);
+      }
+      ol.steps li:first-child {
+        border-top: 0;
+        padding-top: 0;
+      }
+      ol.steps li::before {
+        content: counter(s);
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: var(--accent-bg);
+        border: 1px solid var(--accent-line);
+        color: var(--accent-ink);
+        display: grid;
+        place-items: center;
+        font-size: var(--fs-cap);
+        font-weight: 600;
+      }
+      /* Key figures inside each step pick up the primary accent */
+      ol.steps b {
+        color: var(--accent-ink);
+      }
+
+      /* ================= 9. Rate table ================= */
+      /* Fixed layout so every data column is the same width; name column fixed; groups split by a rule */
+      .scroll {
+        overflow-x: auto;
+      }
+      table.rt {
+        width: 100%;
+        min-width: 500px;
+        table-layout: fixed;
+        border-collapse: collapse;
+        font-size: var(--fs-lbl);
+        font-variant-numeric: tabular-nums;
+      }
+      .rt col.c-name {
+        width: 11.5em;
+      }
+      .rt th,
+      .rt td {
+        padding: 7px 4px;
+        border-top: 1px solid var(--line);
+        text-align: center;
+        vertical-align: middle;
+        white-space: nowrap;
+      }
+      .rt .name {
+        text-align: left;
+        padding-left: 0;
+        padding-right: 10px;
+      }
+      .rt thead th {
+        border-top: 0;
+        font-size: var(--fs-cap);
+        color: var(--mute);
+        font-weight: 600;
+      }
+      .rt thead .grp th {
+        padding-bottom: 5px;
+        border-bottom: 1px solid var(--line);
+        color: var(--ink);
+      }
+      .rt thead th.name {
+        vertical-align: bottom;
+      }
+      .rt .gs {
+        border-left: 1px solid var(--line);
+      }
+      .rt tbody th {
+        font-weight: 600;
+      }
+      .rt td,
+      .rt tbody th {
+        transition:
+          background-color var(--t2) var(--ease),
+          color var(--t2) var(--ease);
+      }
+      .rt tbody tr:hover td:not(.hit),
+      .rt tbody tr:hover th {
+        background: var(--field);
+      }
+      .rt td.hit {
+        background: var(--brick);
+        color: #fff;
+        font-weight: 700;
+      }
+      tr.row-hit th {
+        color: var(--brick);
+      }
+      /* Matching row gets a faint pastel band (hover still wins) */
+      .rt tr.row-hit th,
+      .rt tr.row-hit td:not(.hit) {
+        background: var(--row-hit);
+      }
+      .note {
+        font-size: var(--fs-cap);
+        line-height: 1.5;
+        color: var(--mute);
+        margin: 10px 0 0;
+      }
+
+      /* ================= 10. Responsive ================= */
+      @media (max-width: 860px) {
+        .grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .res {
+          order: -1;
+          position: static;
+        }
+      }
+      @media (max-width: 480px) {
+        .row2 {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      @media (max-width: 420px) {
+        .stats {
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap">
+        <div class="brand">
+          <span class="ic" aria-hidden="true"
+            ><svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="9" cy="8" r="3.5" />
+              <path d="M2.5 20.5v-1a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v1" />
+              <path d="M15.5 4.6a3.5 3.5 0 0 1 0 6.8" />
+              <path d="M18.5 14.6a5 5 0 0 1 3 4.4v1.5" /></svg></span
+          ><span class="tt"
+            ><b> USM</b><small>Untuk kegunaan unit sumber manusia BPLTV</small></span
+          >
+        </div>
+        <button
+          type="button"
+          class="mode"
+          id="mode"
+          aria-label="Tukar ke mod gelap"
+          title="Tukar mod paparan"
+        >
+          <svg
+            class="moon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+          </svg>
+          <svg
+            class="sun"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="4" />
+            <path
+              d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+            />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <nav class="wrap modbar fld" aria-label="Modul">
+      <label for="modSel">Modul</label>
+      <select id="modSel"></select>
+    </nav>
+
+    <main>
+      <!-- ========== Module: Cuti Rehat Pro-Rata ========== -->
+      <section
+        class="mod wrap"
+        id="cuti-prorata"
+      >
+        <div class="mhead">
+          <div>
+            <h1>Modul Kiraan Cuti Pro-Rata</h1>
+            <p>
+              Kelayakan cuti rehat penjawat awam secara pro-rata, mengikut kadar
+              MyPPSM Ceraian SR.5.1.1 (PP Bil. 11/2015).
+            </p>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="col">
+            <form class="card form" id="lf" novalidate>
+              <h2>Maklumat</h2>
+              <div class="row2">
+                <div class="fld">
+                  <label for="apt">Tarikh lantikan</label>
+                  <input type="date" id="apt" required />
+                  <small
+                    >Lantikan pertama / baharu — menentukan jadual kadar dan
+                    tempoh 10 tahun.</small
+                  >
+                </div>
+                <div class="fld">
+                  <label for="rep">Tarikh lapor diri</label>
+                  <input type="date" id="rep" required />
+                  <small id="repHint" aria-live="polite"
+                    >Mengikut tarikh lantikan secara automatik; ubah jika lapor
+                    diri pada tarikh lain (tidak boleh lebih awal).</small
+                  >
+                </div>
+              </div>
+              <div class="row2">
+                <div class="fld">
+                  <label for="yr">Tahun cuti</label>
+                  <select id="yr"></select>
+                </div>
+                <div class="fld">
+                  <label for="grd">Gred</label>
+                  <select id="grd">
+                    <option value="0">Gred 1 (SSM 1–20)</option>
+                    <option value="1">Gred 2–5 (SSM 21–30)</option>
+                    <option value="2">Gred 6–15 (SSM 31–56)</option>
+                    <option value="3">
+                      Pengurusan Tertinggi (Utama / Khas)
+                    </option>
+                  </select>
+                </div>
+              </div>
+              <div class="warn" id="warn" role="alert"></div>
+
+              <div class="acts">
+                <button type="button" class="btn pri" id="copy">
+                  Salin ringkasan
+                </button>
+                <button type="button" class="btn" id="reset">Set semula</button>
+                <span class="toast" id="toast" aria-live="polite"></span>
+              </div>
+            </form>
+
+            <div class="card">
+              <h2>Pengiraan</h2>
+              <ol class="steps" id="steps"></ol>
+            </div>
+          </div>
+
+          <div class="col res">
+            <aside class="card" aria-live="polite">
+              <div class="cap">Kelayakan cuti rehat pro-rata</div>
+              <div class="big">
+                <b id="rDays">0</b><span>hari cuti rehat</span>
+              </div>
+              <div class="yb" aria-hidden="true"><i id="ybar"></i></div>
+              <div class="ybl">
+                <span>1 Jan</span><span id="yLbl">31 Dis</span>
+              </div>
+              <div class="formula" id="rFormula"></div>
+              <dl class="stats">
+                <div>
+                  <dt>Tempoh</dt>
+                  <dd id="sPer">—</dd>
+                </div>
+                <div>
+                  <dt>Bilangan hari</dt>
+                  <dd id="sDays">—</dd>
+                </div>
+                <div>
+                  <dt>Kelayakan setahun</dt>
+                  <dd id="sEnt">—</dd>
+                </div>
+              </dl>
+            </aside>
+
+            <div class="card">
+              <h2>Jadual kadar (SR.5.1.1)</h2>
+              <div class="scroll">
+                <table class="rt">
+                  <colgroup>
+                    <col class="c-name" />
+                    <col span="8" />
+                  </colgroup>
+                  <thead>
+                    <tr class="grp">
+                      <th rowspan="2" class="name" scope="col">
+                        Tarikh lantikan
+                      </th>
+                      <th colspan="4" class="gs" scope="colgroup">
+                        Kurang 10 tahun
+                      </th>
+                      <th colspan="4" class="gs" scope="colgroup">
+                        Genap 10 tahun
+                      </th>
+                    </tr>
+                    <tr>
+                      <th class="gs" scope="col">G1</th>
+                      <th scope="col">G2–5</th>
+                      <th scope="col">G6–15</th>
+                      <th scope="col">PT</th>
+                      <th class="gs" scope="col">G1</th>
+                      <th scope="col">G2–5</th>
+                      <th scope="col">G6–15</th>
+                      <th scope="col">PT</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rt"></tbody>
+                </table>
+              </div>
+              <p class="note">
+                Hari bagi setahun. G1 = SSM 1–20, G2–5 = SSM 21–30, G6–15 = SSM
+                31–56, PT = Pengurusan Tertinggi. Tidak terpakai kepada ATM,
+                PDRM, APMM, dan pegawai pendidikan yang menikmati Cuti Penggal /
+                Cuti Rehat Khas. Formula: (bilangan hari ÷ 365) × kadar setahun.
+                Semak dengan unit sumber manusia jabatan anda.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      {
+        /* =====================================================================
+           1. Shared utilities
+           ===================================================================== */
+        const $ = (id) => document.getElementById(id);
+        const css = getComputedStyle(document.documentElement);
+        const RM = matchMedia("(prefers-reduced-motion: reduce)");
+        const EASE = css.getPropertyValue("--ease").trim() || "ease-out";
+        const COUNT_MS = parseFloat(css.getPropertyValue("--count")) || 900;
+
+        // localStorage can throw (private mode, blocked storage): fail silently
+        const store = {
+          get(k) {
+            try {
+              return localStorage.getItem(k);
+            } catch {
+              return null;
+            }
+          },
+          set(k, v) {
+            try {
+              localStorage.setItem(k, v);
+            } catch {}
+          },
+        };
+
+        // Re-trigger a CSS animation by removing the class, forcing reflow, and adding it back
+        function restartClass(el, cls) {
+          el.classList.remove(cls);
+          void el.offsetWidth;
+          el.classList.add(cls);
+        }
+
+        /* =====================================================================
+           2. Animation helpers (opacity + transform only; skipped for reduced motion)
+           ===================================================================== */
+        function play(el, frames, ms) {
+          if (!RM.matches && el.animate)
+            el.animate(frames, { duration: ms, easing: EASE });
+        }
+
+        // Replace text/HTML and give it a soft fade — only when the value changed, never on first paint
+        function swap(el, v, html) {
+          if ((html ? el.innerHTML : el.textContent) === v) return;
+          const first = !el.dataset.ready;
+          el.dataset.ready = 1;
+          if (html) el.innerHTML = v;
+          else el.textContent = v;
+          if (!first)
+            play(
+              el,
+              [
+                { opacity: 0.25, transform: "translateY(3px)" },
+                { opacity: 1, transform: "none" },
+              ],
+              220,
+            );
+        }
+
+        /* Number count-up: every value moves from what is shown now to its new value in the SAME time
+           (COUNT_MS, cubic ease-out matching --ease-count), so all numbers start and land together.
+           Starts from 0 on page load; a change mid-flight continues from the displayed value (no jump). */
+        const easeOut = (k) => 1 - Math.pow(1 - k, 3);
+        function stopCount(el) {
+          cancelAnimationFrame(el._raf);
+          clearTimeout(el._end);
+        }
+        function count(el, to, render) {
+          stopCount(el);
+          const done = () => {
+            stopCount(el);
+            el._cur = to;
+            el.textContent = render(to, false);
+          };
+          const from =
+            el._cur || Object.fromEntries(Object.keys(to).map((k) => [k, 0]));
+          if (RM.matches || Object.keys(to).every((k) => from[k] === to[k]))
+            return done();
+
+          const t0 = performance.now();
+          const step = (t) => {
+            const k = Math.min(1, (t - t0) / COUNT_MS);
+            if (k === 1) return done();
+            const e = easeOut(k),
+              cur = {};
+            for (const key in to) {
+              const f = from[key] ?? 0;
+              cur[key] = f + (to[key] - f) * e;
+            }
+            el._cur = cur;
+            el.textContent = render(cur, true);
+            el._raf = requestAnimationFrame(step);
+          };
+          el._raf = requestAnimationFrame(step);
+          // Guarantee the final value shows even if frames are paused (e.g. background tab)
+          el._end = setTimeout(done, COUNT_MS + 60);
+        }
+        // Plain text on an element that may also be counted: stop any count and forget its value
+        function setText(el, t) {
+          stopCount(el);
+          el._cur = null;
+          swap(el, t);
+        }
+
+        /* =====================================================================
+           3. App shell: module picker (dropdown)
+           Add a module by adding an entry here and a <section id="..." class="mod wrap">.
+           ===================================================================== */
+        const MODULES = [
+          { id: "cuti-prorata", label: "Cuti Pro-Rata" },
+          { id: null, label: "Modul baharu", soon: true, admin: true },
+        ];
+        const DEFAULT_MODULE = "cuti-prorata";
+        /* Admin check: wire this to the real login once it exists.
+           The login should set window.USM_USER = { role: 'admin' | ... } before this script runs.
+           Hiding here is cosmetic only — anything truly admin-only must be enforced on the server. */
+        const isAdmin = () => window.USM_USER?.role === "admin";
+
+        const modSel = $("modSel");
+        const visible = MODULES.filter((m) => !m.admin || isAdmin());
+        const live = visible.filter((m) => !m.soon);
+        const liveIds = live.map((m) => m.id);
+
+        // "Pilih menu" is a placeholder: shown on first load, not selectable from the list
+        modSel.innerHTML =
+          '<option value="" disabled hidden selected>Pilih menu</option>' +
+          visible
+            .map((m) =>
+              m.soon
+                ? `<option disabled>${m.label} (akan datang)</option>`
+                : `<option value="${m.id}">${m.label}</option>`,
+            )
+            .join("");
+
+        /* Show one module; unknown ids fall back to the default. In-page only: the URL is never changed.
+           On first load the dropdown keeps "Pilih menu" while the default module is displayed. */
+        function show(id, keepPlaceholder) {
+          if (!liveIds.includes(id))
+            id = liveIds.includes(DEFAULT_MODULE) ? DEFAULT_MODULE : liveIds[0];
+          if (!keepPlaceholder) modSel.value = id;
+          for (const m of live) $(m.id).hidden = m.id !== id;
+        }
+        modSel.addEventListener("change", () => show(modSel.value));
+        addEventListener("hashchange", () => show(location.hash.slice(1)));
+        show(location.hash.slice(1), true);
+
+        /* =====================================================================
+           4. App shell: light / dark mode
+           ===================================================================== */
+        const MODE_KEY = "usm-mode",
+          modeEl = $("mode");
+        function setMode(m) {
+          document.documentElement.dataset.theme = m;
+          modeEl.setAttribute(
+            "aria-label",
+            m === "dark" ? "Tukar ke mod cerah" : "Tukar ke mod gelap",
+          );
+          store.set(MODE_KEY, m);
+        }
+        setMode(store.get(MODE_KEY) === "dark" ? "dark" : "light");
+        modeEl.addEventListener("click", () => {
+          const next =
+            document.documentElement.dataset.theme === "dark"
+              ? "light"
+              : "dark";
+          if (document.startViewTransition && !RM.matches)
+            document.startViewTransition(() => setMode(next));
+          else setMode(next);
+        });
+
+        /* =====================================================================
+           5. Module: Cuti rehat pro-rata (SR.5.1.1)
+           ===================================================================== */
+
+        // ---- 5a. Rules & date maths (pure) ----
+        // Rates per PP 11/2015 Jadual 5: r[0] = kurang 10 tahun, r[1] = genap 10 tahun; columns G1, G2-5, G6-15, PT
+        const RATES = [
+          {
+            name: "Sebelum 1.9.2005",
+            to: new Date(2005, 8, 1),
+            r: [
+              [20, 25, 30, 30],
+              [25, 30, 35, 35],
+            ],
+          },
+          {
+            name: "1.9.2005 – 31.12.2008",
+            to: new Date(2009, 0, 1),
+            r: [
+              [20, 25, 30, 30],
+              [25, 30, 30, 30],
+            ],
+          },
+          {
+            name: "Mulai 1.1.2009",
+            to: null,
+            r: [
+              [20, 25, 25, 25],
+              [25, 25, 25, 25],
+            ],
+          },
+        ];
+        const today = new Date();
+
+        const parse = (s) => {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(s || "")) return null;
+          const [y, m, d] = s.split("-").map(Number);
+          return new Date(y, m - 1, d);
+        };
+        const fd = (d) =>
+          `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+        const num = (v) => {
+          const r = Math.round(v * 100) / 100;
+          return Number.isInteger(r)
+            ? String(r)
+            : r.toFixed(2).replace(/0$/, "");
+        };
+        const days = (a, b) => Math.round((b - a) / 864e5) + 1; // inclusive
+        const roundDay = (v) => Math.floor(v + 0.5 + 1e-9); // bundar ke hari terdekat
+        const yearOf = (d) => (d ? d : today).getFullYear();
+        function addYears(d, n) {
+          const t = new Date(d.getFullYear() + n, d.getMonth(), 1);
+          const lastDay = new Date(t.getFullYear(), t.getMonth() + 1, 0);
+          t.setDate(Math.min(d.getDate(), lastDay.getDate()));
+          return t;
+        }
+
+        /* Work out the entitlement for one leave year. Returns the numbers plus the
+           human-readable steps (HTML) shown in "Pengiraan" and copied in the summary. */
+        function compute(apt, rep, Y, g) {
+          const yS = new Date(Y, 0, 1),
+            yE = new Date(Y, 11, 31),
+            start = rep > yS ? rep : yS;
+          const ri = RATES.findIndex((t) => !t.to || apt < t.to),
+            tbl = RATES[ri];
+          // Kadar genap 10 tahun terpakai jika genap 10 tahun dalam/sebelum tahun cuti
+          const ten = addYears(apt, 10),
+            band = ten <= yE ? 1 : 0;
+          const ent = tbl.r[band][g];
+          const d = days(start, yE),
+            q = Math.min(365, d);
+          const raw = (q / 365) * ent,
+            final = roundDay(raw);
+
+          const steps = [
+            `Tarikh lantikan ${fd(apt)} → jadual <b>${tbl.name}</b>.`,
+            band
+              ? `Genap 10 tahun pada ${fd(ten)} (dalam/sebelum tahun ${Y}) → kadar <b>genap 10 tahun</b>.`
+              : `Genap 10 tahun pada ${fd(ten)} (selepas ${fd(yE)}) → kadar <b>kurang 10 tahun</b>.`,
+            `Kelayakan asal: <b>${ent} hari</b> setahun.`,
+            `Bilangan hari: ${fd(start)} – ${fd(yE)} = ${d} hari${d > 365 ? ` (had 365 hari = <b>${q} hari</b>)` : ""}.`,
+            `Pro-rata: (${q} ÷ 365) × ${ent} = ${num(raw)}.`,
+            `Bundarkan ke hari terdekat: ${num(raw)} → <b>${num(final)} hari</b>.`,
+          ];
+          return { yS, yE, start, ri, band, ent, q, raw, final, steps };
+        }
+
+        // ---- 5b. State (persisted) ----
+        const STATE_KEY = "hr-kalk-cuti-v3";
+        const DEF = {
+          apt: "2020-01-01",
+          rep: "2020-01-01",
+          yr: "auto",
+          grd: "2",
+        };
+        let S = { ...DEF };
+        try {
+          const saved = JSON.parse(store.get(STATE_KEY) || "null");
+          if (saved && typeof saved === "object")
+            for (const k in DEF)
+              if (typeof saved[k] === "string") S[k] = saved[k];
+        } catch {}
+        const save = () => store.set(STATE_KEY, JSON.stringify(S));
+
+        // Effective reporting date = the later of appointment and reporting date
+        function effRep() {
+          const a = parse(S.apt),
+            r = parse(S.rep);
+          return a && r ? (a > r ? a : r) : r || a;
+        }
+
+        // ---- 5c. DOM ----
+        const ui = Object.fromEntries(
+          [
+            "apt", "rep", "yr", "grd", "repHint", "warn", "steps", "rDays",
+            "ybar", "yLbl", "rFormula", "sPer", "sDays", "sEnt", "rt",
+            "toast", "copy", "reset", "lf",
+          ].map((id) => [id, $(id)]),
+        );
+        const REP_HINT = ui.repHint.textContent;
+
+        // Rate table: static data, so it is built once; each calc only moves the highlight
+        ui.rt.innerHTML = RATES.map(
+          (t) =>
+            `<tr><th scope="row" class="name">${t.name}</th>${t.r
+              .flat()
+              .map((v, i) => `<td${i % 4 === 0 ? ' class="gs"' : ""}>${v}</td>`)
+              .join("")}</tr>`,
+        ).join("");
+        let lastHit = "";
+        function markRate(ri, band, g) {
+          ui.rt.querySelector(".hit")?.classList.remove("hit");
+          ui.rt.querySelector(".row-hit")?.classList.remove("row-hit");
+          const key = ri < 0 ? "none" : `${ri},${band},${g}`;
+          if (ri >= 0) {
+            const row = ui.rt.rows[ri],
+              cell = row.cells[1 + band * 4 + g];
+            row.classList.add("row-hit");
+            cell.classList.add("hit");
+            if (lastHit && key !== lastHit)
+              play(
+                cell,
+                [
+                  { opacity: 0, transform: "scale(.8)" },
+                  { opacity: 1, transform: "none" },
+                ],
+                260,
+              );
+          }
+          lastHit = key;
+        }
+
+        function fillYears() {
+          const base = yearOf(effRep()),
+            hi = Math.max(base, today.getFullYear()) + 2;
+          let o = '<option value="auto">Ikut tahun lapor diri</option>';
+          for (let y = base; y <= hi; y++)
+            o += `<option value="${y}">${y}</option>`;
+          ui.yr.innerHTML = o;
+          if (S.yr !== "auto" && (+S.yr < base || +S.yr > hi)) S.yr = "auto";
+          ui.yr.value = S.yr;
+        }
+
+        // Show the reporting-date hint; pass the date it was adjusted to, or null for the default text
+        function setRepHint(adjustedTo) {
+          const text = adjustedTo
+            ? `Dilaraskan kepada ${fd(adjustedTo)} — tarikh lapor diri tidak boleh lebih awal daripada tarikh lantikan.`
+            : REP_HINT;
+          if (ui.repHint.textContent !== text) ui.repHint.textContent = text;
+          ui.repHint.classList.toggle("adj", !!adjustedTo);
+        }
+
+        // Reporting date must never be earlier than appointment: if it is, snap it to the appointment date
+        function syncDates() {
+          const a = parse(S.apt),
+            r = parse(S.rep),
+            adj = !!(a && r && a > r);
+          if (adj) ui.rep.value = S.rep = S.apt;
+          ui.rep.min = S.apt;
+          setRepHint(adj ? a : null);
+          return adj;
+        }
+
+        function flash(el) {
+          restartClass(el, "synced");
+        }
+
+        let toastTimer;
+        function toast(msg) {
+          clearTimeout(toastTimer);
+          ui.toast.classList.remove("out");
+          ui.toast.textContent = msg;
+          restartClass(ui.toast, "show");
+          toastTimer = setTimeout(() => ui.toast.classList.add("out"), 2500);
+        }
+
+        // Push state into the form controls
+        function paint() {
+          ui.apt.value = S.apt;
+          ui.rep.value = S.rep;
+          ui.grd.value = S.grd;
+          syncDates();
+          fillYears();
+        }
+
+        // ---- 5d. Render ----
+        let summary = "";
+        const DAYS_TEXT = (v) => `${Math.round(v.n)} hari`;
+
+        function renderResult(r, Y) {
+          count(
+            ui.rFormula,
+            { q: r.q, ent: r.ent, raw: r.raw, final: r.final },
+            (v, mid) =>
+              `${Math.round(v.q)} ÷ 365 × ${Math.round(v.ent)} = ${mid ? v.raw.toFixed(2) : num(v.raw)} → ${num(mid ? Math.round(v.final) : v.final)} hari`,
+          );
+          swap(ui.sPer, `${fd(r.start)} – ${fd(r.yE)}`);
+          count(ui.sDays, { n: r.q }, DAYS_TEXT);
+          count(ui.sEnt, { n: r.ent }, DAYS_TEXT);
+
+          const yd = days(r.yS, r.yE),
+            L = ((days(r.yS, r.start) - 1) / yd) * 100,
+            W = (days(r.start, r.yE) / yd) * 100;
+          ui.ybar.style.clipPath = `inset(0 ${Math.max(0, 100 - L - W)}% 0 ${L}% round 999px)`;
+          ui.yLbl.textContent = `31 Dis ${Y}`;
+          markRate(r.ri, r.band, +S.grd);
+
+          summary = [
+            `Kiraan Cuti Rehat Pro-Rata (tahun ${Y})`,
+            ...r.steps.map((t, i) => `${i + 1}. ${t.replace(/<[^>]+>/g, "")}`),
+            `Kelayakan: ${num(r.final)} hari`,
+          ].join("\n");
+        }
+
+        function renderEmpty() {
+          setText(ui.rFormula, "Lengkapkan maklumat untuk melihat kiraan.");
+          for (const el of [ui.sPer, ui.sDays, ui.sEnt]) setText(el, "—");
+          ui.ybar.style.clipPath = "";
+          markRate(-1);
+          summary = "";
+        }
+
+        function calc() {
+          const apt = parse(S.apt),
+            rep = effRep();
+          const Y = S.yr === "auto" ? yearOf(rep) : +S.yr;
+          const msg =
+            !apt || !parse(S.rep)
+              ? "Sila masukkan tarikh lantikan dan tarikh lapor diri."
+              : rep > new Date(Y, 11, 31)
+                ? `Tarikh lapor diri berkuat kuasa (${fd(rep)}) selepas tahun cuti ${Y}.`
+                : "";
+          ui.warn.textContent = msg;
+          ui.warn.classList.toggle("on", !!msg);
+
+          const r = msg ? null : compute(apt, rep, Y, +S.grd);
+          if (r) renderResult(r, Y);
+          else renderEmpty();
+
+          count(ui.rDays, { n: r ? r.final : 0 }, (v, mid) =>
+            num(mid ? Math.round(v.n) : v.n),
+          );
+          swap(
+            ui.steps,
+            r
+              ? r.steps.map((t) => `<li><span>${t}</span></li>`).join("")
+              : "<li><span>Kiraan akan dipaparkan di sini.</span></li>",
+            true,
+          );
+          save();
+        }
+
+        // ---- 5e. Events ----
+        for (const k of ["apt", "rep", "grd", "yr"])
+          for (const ev of ["input", "change"])
+            ui[k].addEventListener(ev, (e) => {
+              const v = e.target.value;
+              if (S[k] === v) return;
+              S[k] = v;
+              if (k === "apt") {
+                // Appointment changed: reporting date follows immediately
+                ui.rep.value = S.rep = v;
+                syncDates();
+                flash(ui.rep);
+              } else if (k === "rep") {
+                // Reporting date typed: only validate on blur (avoids jumping while typing the year)
+                setRepHint(null);
+              }
+              if (k === "apt" || k === "rep") fillYears();
+              calc();
+            });
+        ui.rep.addEventListener("blur", () => {
+          if (!syncDates()) return;
+          flash(ui.rep);
+          fillYears();
+          calc();
+        });
+        ui.reset.addEventListener("click", () => {
+          S = { ...DEF };
+          paint();
+          calc();
+          toast("Ditetapkan semula.");
+        });
+        ui.copy.addEventListener("click", async () => {
+          if (!summary) return toast("Tiada keputusan untuk disalin.");
+          try {
+            await navigator.clipboard.writeText(summary);
+            toast("Ringkasan disalin.");
+          } catch {
+            toast("Tidak dapat menyalin — sila salin secara manual.");
+          }
+        });
+        ui.lf.addEventListener("submit", (e) => e.preventDefault());
+
+        // ---- 5f. Start ----
+        paint();
+        calc();
+      }
+    </script>
+  </body>
+</html>
